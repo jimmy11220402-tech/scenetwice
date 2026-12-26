@@ -31,6 +31,22 @@
   const seek = (video, seconds) =>
     once(video, "seeked", () => { video.currentTime = seconds; });
 
+  // Just after a video opens, "seeked" can arrive while the first frame is still
+  // the one on show. For pictures, wait until the frame we asked for is there.
+  async function jump(video, seconds) {
+    let ready;
+    const shown = new Promise((resolve) => { ready = resolve; });
+    const timer = setTimeout(ready, 500); // a hidden tab shows no frames
+    const look = (now, frame) => {
+      if (Math.abs(frame.mediaTime - seconds) < 0.3) ready();
+      else video.requestVideoFrameCallback(look);
+    };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(look);
+    await seek(video, seconds);
+    await shown;
+    clearTimeout(timer);
+  }
+
   async function open(file) {
     const video = document.createElement("video");
     video.muted = true;
@@ -102,7 +118,7 @@
   async function picture(clip, seconds) {
     const video = await open(clip.file);
     try {
-      await seek(video, Math.min(seconds, Math.max(0, clip.duration - 0.05)));
+      await jump(video, Math.min(seconds, Math.max(0, clip.duration - 0.05)));
       return snapshot(video, 640);
     } finally {
       close(video);
@@ -120,7 +136,7 @@
     const clip = { file, name: file.name, problem: "", poster: null };
     open(file)
       .then(async (video) => {
-        await seek(video, Math.min(0.5, video.duration / 2));
+        await jump(video, Math.min(0.5, video.duration / 2));
         clip.poster = snapshot(video, 320);
         close(video);
       })
@@ -278,11 +294,10 @@
       mark.style.width = `${((scene.newEnd - scene.newStart) / length) * 100}%`;
       strip.append(mark);
 
-      const middle = (scene.newEnd - scene.newStart) / 2;
       const item = document.createElement("li");
       item.append(
-        sceneFigure(await picture(newClip, scene.newStart + middle), range(scene.newStart, scene.newEnd), "New video"),
-        sceneFigure(await picture(scene.clip, Math.min(scene.oldStart + middle, scene.oldEnd)), range(scene.oldStart, scene.oldEnd), scene.clip.name)
+        sceneFigure(await picture(newClip, (scene.newStart + scene.newEnd) / 2), range(scene.newStart, scene.newEnd), "New video"),
+        sceneFigure(await picture(scene.clip, (scene.oldStart + scene.oldEnd) / 2), range(scene.oldStart, scene.oldEnd), scene.clip.name)
       );
       items.push(item);
     }
