@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Blocks every network connection, so this page cannot send a video anywhere. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>SceneTwice: find reused scenes in your videos</title>
+  <meta name="description" content="Compare a new Short, Reel or TikTok with your older ones and see which scenes appear in both. Free, open source, and nothing is uploaded.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="name">SceneTwice</p>
+      <h1>Have you used this scene before?</h1>
+      <p class="lead">Add a new video and your older ones. You'll see every scene that appears in both. Your videos stay on this device.</p>
+    </header>
+
+    <section class="desk" aria-label="Choose videos">
+      <div class="bin">
+        <h2>New video</h2>
+        <div class="frames" id="new-list"></div>
+        <label class="slot" id="new-slot">
+          <input type="file" id="new-input" accept="video/*,.mkv">
+          <span>Choose the new video</span>
+        </label>
+      </div>
+      <div class="bin wide">
+        <h2>Older videos</h2>
+        <div class="frames" id="old-list"></div>
+        <label class="slot" id="old-slot">
+          <input type="file" id="old-input" accept="video/*,.mkv" multiple>
+          <span>Add older videos</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="run" aria-label="Check">
+      <button type="button" id="check" disabled>Find repeated scenes</button>
+      <label>Matching
+        <select id="sensitivity">
+          <option value="strict">Strict: only near-identical scenes</option>
+          <option value="normal" selected>Normal</option>
+          <option value="loose">Loose: finds more, with some mistakes</option>
+        </select>
+      </label>
+      <label>Shortest repeat
+        <select id="shortest">
+          <option value="1.5" selected>1.5 seconds</option>
+          <option value="3">3 seconds</option>
+          <option value="5">5 seconds</option>
+        </select>
+      </label>
+      <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
+      <p id="status" role="status">Add a new video and at least one older video.</p>
+    </section>
+
+    <section id="results" hidden aria-labelledby="summary">
+      <h2 id="summary" tabindex="-1"></h2>
+      <p id="detail"></p>
+      <div class="strip" id="strip" aria-hidden="true"></div>
+      <ol id="scenes"></ol>
+    </section>
+
+    <section class="notes">
+      <h2>What it can and can't see</h2>
+      <p>It finds footage that looks the same, even with a new caption, different brightness or lower quality. It can miss a scene that was flipped, cropped a lot or zoomed in. Two different clips of the same subject don't count as a repeat.</p>
+      <p>A match is not a decision by YouTube or TikTok. Look at both pictures and decide for yourself.</p>
+    </section>
+  </main>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

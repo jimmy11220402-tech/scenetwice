@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SceneTwice browser tests</title>
+<h1 id="result">Running</h1>
+<ul id="list"></ul>
+<script src="../core.js"></script>
+<script>
+  // Start a server in the project folder (python -m http.server), then open /tests/
+  (async () => {
+    const { fingerprint, findScenes, repeatedSeconds } = SceneTwice;
+    const unpack = (list) => list.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
+    let failed = 0;
+    const report = (name, ok, got) => {
+      if (!ok) failed++;
+      const li = document.createElement("li");
+      li.textContent = `${ok ? "pass" : "FAIL"}: ${name}${ok ? "" : " got " + JSON.stringify(got)}`;
+      document.getElementById("list").append(li);
+    };
+    const cases = await (await fetch("cases.json")).json();
+    for (const c of cases) {
+      const got = (await findScenes(fingerprint(unpack(c.new)), fingerprint(unpack(c.old))))
+        .map((s) => [s.newStart, s.newEnd, s.oldStart, s.oldEnd]);
+      report(c.name, got.length === c.expected.length && got.every((g, i) => g.every((v, k) => Math.abs(v - c.expected[i][k]) <= 0.5)), got);
+    }
+    const total = repeatedSeconds([{ newStart: 0, newEnd: 3 }, { newStart: 2, newEnd: 5 }, { newStart: 8, newEnd: 9 }]);
+    report("overlaps count once", total === 6, total);
+    document.getElementById("result").textContent = failed ? `${failed} failed` : `All ${cases.length + 1} passed`;
+  })();
+</script>
+</html>

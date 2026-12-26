@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scenetwice"
+version = "0.1.0"
+description = "Find scenes in a new video that already appear in your older ones. MCP server."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["mcp>=2.4,<3", "numpy>=2", "av>=14", "pillow>=11"]
+
+[project.scripts]
+scenetwice-mcp = "scenetwice.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["scenetwice"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
