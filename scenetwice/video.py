@@ -100,7 +100,7 @@ def picture_at(file: Path, seconds: float, height: int = 640) -> Image.Image:
     return image.resize((max(1, round(image.width * height / image.height)), height))
 
 
-def list_videos(paths: list[str], skip: Path) -> tuple[list[Path], list[str]]:
+def list_videos(paths: list[str], skip: Path | None = None) -> tuple[list[Path], list[str]]:
     """Expand files and folders. Returns the videos and the paths not found."""
     found: dict[Path, None] = {}
     missing: list[str] = []

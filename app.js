@@ -7,7 +7,6 @@
   const card = window.SceneTwiceCard;
   const MOST = 30; // videos in one channel check
   const ROWS = 5; // reused scenes shown before "Show more"
-  const ACROSS = 8; // pictures shown for each reused scene
   const $ = (id) => document.getElementById(id);
 
   let mode = "new";
@@ -439,10 +438,10 @@
   }
 
   async function fillRows(clips, rows) {
-    const wanted = rows.flatMap(({ uses }) => uses.slice(0, ACROSS).map((use) => ({ clip: clips[use.video], time: use.time })));
+    const wanted = rows.flatMap(({ uses }) => uses.map((use) => ({ clip: clips[use.video], time: use.time })));
     const shots = await pictures(wanted, 400);
     for (const row of rows) {
-      row.shots = shots.splice(0, Math.min(ACROSS, row.uses.length));
+      row.shots = shots.splice(0, row.uses.length);
       const item = document.createElement("li");
       const title = document.createElement("h4");
       title.textContent = `Used in ${plural(row.uses.length, "video")}`;
@@ -453,11 +452,6 @@
       line.setAttribute("aria-label", title.textContent);
       line.append(...row.shots.map((shot, n) => sceneFigure(shot, clock(row.uses[n].time), clips[row.uses[n].video].name)));
       item.append(title, line);
-      if (row.uses.length > ACROSS) {
-        const others = document.createElement("p");
-        others.textContent = `Also in ${row.uses.slice(ACROSS).map((use) => `${clips[use.video].name} at ${clock(use.time)}`).join(", ")}.`;
-        item.append(others);
-      }
       row.item = item;
     }
   }

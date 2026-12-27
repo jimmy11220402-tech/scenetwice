@@ -80,6 +80,24 @@ def test_no_old_videos(folder, tmp_path):
     assert result.is_error and "No older videos" in result.content[0].text
 
 
+def test_whole_channel(folder):
+    result = call("check_channel", videos=[str(folder)])
+    assert not result.is_error, result.content
+    report = result.structured_content
+    assert report["videos_checked"] == 3 and report["almost_the_same"] == []
+    [scene] = report["reused_scenes"]
+    moments = {use["video"][-9:]: use["time"] for use in scene["uses"]}
+    assert scene["videos"] == 2 and 3 <= moments["w one.mp4"] <= 6 and 6 <= moments["old é.mp4"] <= 9
+    seconds = [v["repeated_seconds"] for v in report["videos"]]
+    assert np.allclose(seconds, [3, 3, 0], atol=0.5) and report["videos"][2]["video"].endswith("other.mp4")
+    assert len(report["problems"]) == 1 and "broken.mp4" in report["problems"][0]
+
+
+def test_channel_with_one_readable_video(folder):
+    result = call("check_channel", videos=[str(folder / "other.mp4"), str(folder / "broken.mp4")])
+    assert result.is_error and "at least two videos" in result.content[0].text and "broken.mp4" in result.content[0].text
+
+
 def test_picture_of_both(folder):
     result = call(
         "show_repeated_scene",
@@ -102,4 +120,4 @@ def test_starts_as_a_real_program(folder):
         async with Client(server) as client:
             return {tool.name for tool in (await client.list_tools()).tools}
 
-    assert asyncio.run(go()) == {"find_repeated_scenes", "show_repeated_scene"}
+    assert asyncio.run(go()) == {"find_repeated_scenes", "check_channel", "show_repeated_scene"}

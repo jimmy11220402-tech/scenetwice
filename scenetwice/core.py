@@ -350,12 +350,13 @@ def _join(prints, rows: list[list[Use]], sensitivity: str) -> list[list[Use]]:
 
     kept: list[tuple[np.ndarray, list[Use]]] = []
     for row in rows:
-        mine = core_of(row[0])
+        mine = [core_of(u) for u in row]
         for theirs, other in kept:
-            if (frame_scores(mine, theirs, sensitivity) > 0).any(axis=1).mean() >= 0.5:
+            alike = [(frame_scores(m, theirs, sensitivity) > 0).any(axis=1).mean() >= 0.5 for m in mine]
+            if sum(alike) * 2 >= len(row):
                 there = {u.video for u in other}
-                other += [u for u in row if u.video not in there]
+                other += [u for u, yes in zip(row, alike) if yes and u.video not in there]
                 break
         else:
-            kept.append((np.concatenate([core_of(u) for u in row]), list(row)))
+            kept.append((np.concatenate(mine), list(row)))
     return sorted((row for _, row in kept), key=len, reverse=True)

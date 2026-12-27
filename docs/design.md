@@ -5,6 +5,7 @@
 People who make Shorts, Reels and TikToks reuse clips without noticing, and
 their videos start to look like one video. SceneTwice compares a new video with
 older ones and lists the scenes that appear in both, with times and pictures.
+It can also check a whole channel and show which scenes it reuses most.
 
 ## Goals
 
@@ -42,16 +43,37 @@ older ones and lists the scenes that appear in both, with times and pictures.
    is a vote, a caption that covers a few tiles does not hide a repeat.
 6. Matching frames that follow each other in both videos form a scene. Anything
    under 1.5 seconds is dropped. So is a match where one video plays on while
-   the other stands still, because those only happen to look alike.
+   the other stands still, or where fewer than a third of the frames on either
+   side match, because those only happen to look alike.
+
+## How a channel is ranked
+
+1. Compare every pair of videos. A scene found from one side counts for both.
+2. Two videos that share at least 95% both ways are almost the same. They count
+   as one, so a second upload does not fill the list.
+3. Find the moment shared by the most videos and look for the frame that matches
+   it best in each of them. A half empty frame can match on a few corners, so
+   those are left out. Then do the same with what is left.
+4. Rows join when at least half of their scenes match, because one shot can be
+   used in several colours.
+
+The page reads a video by playing it at 8 times the speed and jumping back for
+any frame it missed. It compares up to four pairs at once in workers, and on the
+page itself where workers are not allowed.
 
 `core.js` and `scenetwice/core.py` implement the same steps. Both are tested
-against `tests/cases.json`, so they cannot drift apart.
+against `tests/cases.json` and `tests/channel_cases.json`, so they cannot drift
+apart.
 
 ## Parts
 
 | File | Job |
 | --- | --- |
 | `core.js` | Matching, for the page |
+| `reader.js` | Reads frames from videos in the browser |
+| `pool.js`, `worker.js` | Compare several pairs at once |
+| `card.js` | Draws the result picture |
+| `example.js` | Three short clips for the example, made by `tests/make_example.py` |
 | `app.js`, `index.html`, `style.css` | The page |
 | `scenetwice/core.py` | Matching, for MCP |
 | `scenetwice/video.py` | Reads frames from video files |

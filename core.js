@@ -406,20 +406,24 @@
     };
     const kept = [];
     for (const row of rows) {
-      const mine = coreOf(row[0]);
+      const parts = row.map(coreOf);
       let home = null;
+      let alike;
       for (const other of kept) {
-        const scores = await frameScores(mine, other.frames, sensitivity);
-        let alike = 0;
-        for (let f = 0; f < mine.count; f++) if (scores.subarray(f * other.frames.count, (f + 1) * other.frames.count).some((s) => s > 0)) alike++;
-        if (alike / mine.count >= 0.5) { home = other; break; }
+        alike = [];
+        for (const part of parts) {
+          const scores = await frameScores(part, other.frames, sensitivity);
+          let hits = 0;
+          for (let f = 0; f < part.count; f++) if (scores.subarray(f * other.frames.count, (f + 1) * other.frames.count).some((s) => s > 0)) hits++;
+          alike.push(hits / part.count >= 0.5);
+        }
+        if (alike.filter(Boolean).length * 2 >= row.length) { home = other; break; }
       }
       if (home) {
         const there = new Set(home.row.map((use) => use.video));
-        home.row.push(...row.filter((use) => !there.has(use.video)));
+        home.row.push(...row.filter((use, n) => alike[n] && !there.has(use.video)));
         continue;
       }
-      const parts = row.map(coreOf);
       const frames = { count: parts.reduce((n, p) => n + p.count, 0), small: new Float32Array(parts.reduce((n, p) => n + p.small.length, 0)) };
       let filled = 0;
       for (const part of parts) { frames.small.set(part.small, filled); filled += part.small.length; }
