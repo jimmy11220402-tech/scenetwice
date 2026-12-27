@@ -66,6 +66,9 @@ def pack(frames):
 A, B, C, D = (scene(s, 3) for s in (1, 2, 3, 4))
 still = [scene(5, 1)[0]] * 16
 
+one, two, *other = (scene(s, 1)[0] for s in range(50, 64))
+by_chance = [one, *other[:2], two, *other[2:4], two], [one, *other[4:12], two]
+
 # name, new, old, expected [new start, new end, old start, old end]
 CASES = [
     ("same scene at a different time", A + B, C + D + B, [[3, 6, 6, 9]]),
@@ -79,6 +82,7 @@ CASES = [
     ("two empty skies are not a repeat", sky(11, 3) + A, sky(12, 3) + B, []),
     ("video plays on while the old one stays put", still + A, B + still[:4] + C, []),
     ("empty old video", A, [], []),
+    ("a few pictures match by chance", A + by_chance[0] + B, C + by_chance[1] + D, []),
 ]
 
 data = [{"name": n, "new": pack(a), "old": pack(b), "expected": e} for n, a, b, e in CASES]

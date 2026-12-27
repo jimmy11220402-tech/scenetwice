@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Blocks every network connection, so this page cannot send a video anywhere. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; media-src blob:; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>SceneTwice: find reused scenes in your videos</title>
-  <meta name="description" content="Compare a new Short, Reel or TikTok with your older ones and see which scenes appear in both. Free, open source, and nothing is uploaded.">
+  <meta name="description" content="Find the scenes you reuse in your Shorts, Reels and TikToks. Check one new video or your whole channel. Free, open source, and nothing is uploaded.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,11 +15,18 @@
     <header>
       <p class="name">SceneTwice</p>
       <h1>Have you used this scene before?</h1>
-      <p class="lead">Add a new video and your older ones. You'll see every scene that appears in both. Your videos stay on this device.</p>
+      <p class="lead">Check a new video against your older ones, or check your whole channel. Your videos stay on this device.</p>
+      <p><button type="button" class="link" id="example">Try it with example videos</button></p>
     </header>
 
+    <fieldset class="choice" id="choice">
+      <legend>What do you want to check?</legend>
+      <label><input type="radio" name="mode" value="new" checked> <span>A new video</span></label>
+      <label><input type="radio" name="mode" value="channel"> <span>My whole channel</span></label>
+    </fieldset>
+
     <section class="desk" aria-label="Choose videos">
-      <div class="bin">
+      <div class="bin" id="new-bin">
         <h2>New video</h2>
         <div class="frames" id="new-list"></div>
         <label class="slot" id="new-slot">
@@ -28,12 +35,13 @@
         </label>
       </div>
       <div class="bin wide">
-        <h2>Older videos</h2>
+        <h2 id="old-title">Older videos</h2>
         <div class="frames" id="old-list"></div>
         <label class="slot" id="old-slot">
           <input type="file" id="old-input" accept="video/*,.mkv" multiple>
           <span>Add older videos</span>
         </label>
+        <label class="folder" id="folder" hidden><input type="file" id="folder-input" webkitdirectory><span>Add a whole folder</span></label>
       </div>
     </section>
 
@@ -53,6 +61,7 @@
           <option value="5">5 seconds</option>
         </select>
       </label>
+      <button type="button" class="quiet" id="stop" hidden>Stop</button>
       <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
       <p id="status" role="status">Add a new video and at least one older video.</p>
     </section>
@@ -61,16 +70,43 @@
       <h2 id="summary" tabindex="-1"></h2>
       <p id="detail"></p>
       <div class="strip" id="strip" aria-hidden="true"></div>
-      <ol id="scenes"></ol>
+      <ol id="scenes" class="scenes"></ol>
+      <div id="channel">
+        <div id="reused-part">
+          <h3>Most reused scenes</h3>
+          <ol id="reused" class="reused"></ol>
+          <button type="button" class="link" id="more">Show more</button>
+        </div>
+        <div id="ranking-part">
+          <h3>Your videos, most repeated first</h3>
+          <ol id="ranking" class="ranking"></ol>
+        </div>
+        <div id="copies-part">
+          <h3>Almost the same video</h3>
+          <p>Scenes these share with each other aren't counted above.</p>
+          <ul id="copies" class="copies"></ul>
+        </div>
+      </div>
+      <div class="share">
+        <h3>Your result as a picture</h3>
+        <div id="card"></div>
+        <button type="button" id="save">Save the picture</button>
+        <button type="button" id="share" hidden>Share it</button>
+        <p>File names are left out.</p>
+      </div>
     </section>
 
     <section class="notes">
       <h2>What it can and can't see</h2>
       <p>It finds footage that looks the same, even with a new caption, different brightness or lower quality. It can miss a scene that was flipped, cropped a lot or zoomed in. Two different clips of the same subject don't count as a repeat.</p>
+      <p>A whole channel check takes up to 30 videos at a time and needs this tab to stay open. For more videos, use <a href="https://github.com/jimmy11220402-tech/scenetwice#2-from-claude-codex-or-another-ai-app-mcp">SceneTwice with Claude or Codex</a>.</p>
       <p>A match is not a decision by YouTube or TikTok. Look at both pictures and decide for yourself.</p>
     </section>
   </main>
   <script src="core.js"></script>
+  <script src="reader.js"></script>
+  <script src="pool.js"></script>
+  <script src="card.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

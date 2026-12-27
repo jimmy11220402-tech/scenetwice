@@ -207,6 +207,16 @@
     const scenes = [];
     let run = null;
 
+    // A few chance matches can also line up, so a third of each side must match
+    const filled = ({ newFirst, newLast, oldFirst, oldLast }) => {
+      const news = new Set();
+      const olds = new Set();
+      for (let i = newFirst; i <= newLast; i++) {
+        for (let j = oldFirst; j <= oldLast; j++) if (scores[i * cols + j] > 0) { news.add(i); olds.add(j); }
+      }
+      return news.size * 3 >= newLast - newFirst + 1 && olds.size * 3 >= oldLast - oldFirst + 1;
+    };
+
     const close = () => {
       if (!run) return;
       const newLength = run.newLast - run.newFirst + 1;
@@ -214,7 +224,7 @@
       // A real repeat plays on in both videos. If one stands still while the
       // other plays, they only happened to look alike.
       const inStep = newLength <= oldLength * MAX_PACE && oldLength <= newLength * MAX_PACE;
-      if (newLength / FPS >= shortest && inStep) {
+      if (newLength / FPS >= shortest && inStep && filled(run)) {
         scenes.push({
           newStart: run.newFirst / FPS,
           newEnd: (run.newLast + 1) / FPS,
@@ -275,8 +285,12 @@
     const shared = all.map(() => []); // the same as one yes or no for each sample of i
     for (const [key, both] of found) {
       const [a, b] = key.split(",").map(Number);
-      for (const [i, j, scenes] of [[a, b, both[0]], [b, a, both[1]]]) {
-        links[i][j] = scenes.map((s) => [s.newStart, s.newEnd, s.oldStart, s.oldEnd].map((t) => Math.round(t * FPS)));
+      const [there, here] = both.map((scenes) =>
+        scenes.map((s) => [s.newStart, s.newEnd, s.oldStart, s.oldEnd].map((t) => Math.round(t * FPS)))
+      );
+      // A scene found from one side only is still in both videos
+      for (const [i, j, scenes, others] of [[a, b, there, here], [b, a, here, there]]) {
+        links[i][j] = [...scenes, ...others.map(([first, last, start, end]) => [start, end, first, last])];
         shared[i][j] = new Uint8Array(prints[i].count);
         for (const [start, end] of links[i][j]) shared[i][j].fill(1, start, end);
       }

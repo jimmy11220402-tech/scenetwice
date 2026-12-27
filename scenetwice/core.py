@@ -170,7 +170,10 @@ def _follow(scores: np.ndarray, shortest: float) -> list[Scene]:
         # A real repeat plays on in both videos. If one stands still while the
         # other plays, they only happened to look alike.
         in_step = new_length <= old_length * MAX_PACE and old_length <= new_length * MAX_PACE
-        if new_length / FPS >= shortest and in_step:
+        # A few chance matches can also line up, so a third of each side must match
+        block = scores[run[0] : run[1] + 1, run[2] : run[3] + 1] > 0
+        filled = min(block.any(axis=1).mean(), block.any(axis=0).mean()) * 3 >= 1
+        if new_length / FPS >= shortest and in_step and filled:
             scenes.append(
                 Scene(run[0] / FPS, (run[1] + 1) / FPS, run[2] / FPS, (run[3] + 1) / FPS)
             )
@@ -245,12 +248,12 @@ def rank(
     count = len(prints)
     links = {}  # links[i, j]: scenes of video i that are in video j, in samples
     shared = {}  # the same as one yes or no for each sample of i
-    for (a, b), both in found.items():
-        for i, j, scenes in ((a, b, both[0]), (b, a, both[1])):
-            links[i, j] = [
-                [round(t * FPS) for t in (s.new_start, s.new_end, s.old_start, s.old_end)]
-                for s in scenes
-            ]
+    for (a, b), (forward, back) in found.items():
+        there = [[round(t * FPS) for t in (s.new_start, s.new_end, s.old_start, s.old_end)] for s in forward]
+        here = [[round(t * FPS) for t in (s.new_start, s.new_end, s.old_start, s.old_end)] for s in back]
+        # A scene found from one side only is still in both videos
+        for i, j, scenes, others in ((a, b, there, here), (b, a, here, there)):
+            links[i, j] = scenes + [[start, end, first, last] for first, last, start, end in others]
             shared[i, j] = np.zeros(len(prints[i]), bool)
             for start, end, _, _ in links[i, j]:
                 shared[i, j][start:end] = True
