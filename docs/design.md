@@ -45,10 +45,12 @@ It can also check a whole channel and show which scenes it reuses most.
    under 1.5 seconds is dropped. So is a match where one video plays on while
    the other stands still, or where fewer than a third of the frames on either
    side match, because those only happen to look alike.
+7. This is done from both videos. A scene that only shows up from one side is
+   still in both, so it is added to the other.
 
 ## How a channel is ranked
 
-1. Compare every pair of videos. A scene found from one side counts for both.
+1. Compare every pair of videos.
 2. Two videos that share at least 95% both ways are almost the same. They count
    as one, so a second upload does not fill the list.
 3. Find the moment shared by the most videos and look for the frame that matches

@@ -46,3 +46,12 @@ def test_channel_cases(case):
         times = [u.time for u in sorted(row, key=lambda u: u.video)]
         assert np.allclose(times, [t for _, t in expected], atol=0.75), row
         assert all(u.start <= u.time < u.end for u in row)
+
+
+def test_scene_found_from_the_other_video_only():
+    first, second = core.Scene(5, 8, 6, 9), core.Scene(0, 2.5, 1, 3)
+    # `second` was found from the old video, so its times are the other way round
+    turned = core.Scene(1, 3, 0, 2.5)
+    assert core._both_sides([first], [turned], 1.5) == [second, first]
+    assert core._both_sides([first], [core.Scene(6, 9, 5, 8)], 1.5) == [first]  # already known
+    assert core._both_sides([first], [core.Scene(1, 3, 0, 1)], 1.5) == [first]  # too short here

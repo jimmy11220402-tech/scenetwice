@@ -142,9 +142,7 @@ def find_scenes(
     new: np.ndarray, old: np.ndarray, sensitivity: str = "normal", shortest: float = SHORTEST
 ) -> list[Scene]:
     """Scenes of the new video that also appear in the old one."""
-    if not len(new) or not len(old):
-        return []
-    return _follow(frame_scores(new, old, sensitivity), shortest)
+    return compare(new, old, sensitivity, shortest)[0]
 
 
 def compare(
@@ -154,7 +152,20 @@ def compare(
     if not len(a) or not len(b):
         return [], []
     scores = frame_scores(a, b, sensitivity)
-    return _follow(scores, shortest), _follow(scores.T, shortest)
+    forward, back = _follow(scores, shortest), _follow(scores.T, shortest)
+    return _both_sides(forward, back, shortest), _both_sides(back, forward, shortest)
+
+
+def _both_sides(scenes: list[Scene], back: list[Scene], shortest: float) -> list[Scene]:
+    """Add the scenes that were only found when looking from the other video."""
+    out = list(scenes)
+    for other in back:
+        turned = Scene(other.old_start, other.old_end, other.new_start, other.new_end)
+        length = turned.new_end - turned.new_start
+        known = sum(max(0.0, min(s.new_end, turned.new_end) - max(s.new_start, turned.new_start)) for s in out)
+        if length >= shortest and known < length / 2:
+            out.append(turned)
+    return sorted(out, key=lambda s: s.new_start)
 
 
 def _follow(scores: np.ndarray, shortest: float) -> list[Scene]:

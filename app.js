@@ -463,9 +463,7 @@
     for (let j = 0; j < clips.length; j++) {
       if (mine.includes(j)) continue;
       const both = found.get(i < j ? `${i},${j}` : `${j},${i}`);
-      const [direct, reverse] = i < j ? both : [both[1], both[0]];
-      scenes.push(...direct.map((s) => ({ clip: clips[j], ...s })));
-      scenes.push(...reverse.map((s) => ({ clip: clips[j], newStart: s.oldStart, newEnd: s.oldEnd, oldStart: s.newStart, oldEnd: s.newEnd })));
+      scenes.push(...both[i < j ? 0 : 1].map((s) => ({ clip: clips[j], ...s })));
     }
     scenes.sort((a, b) => b.newEnd - b.newStart - a.newEnd + a.newStart);
     const seen = new Uint8Array(clips[i].prints.count);

@@ -189,8 +189,7 @@
 
   // Scenes of the new video that also appear in the old one. Times in seconds.
   async function findScenes(a, b, sensitivity = "normal", shortest = SHORTEST) {
-    if (!a.count || !b.count) return [];
-    return follow(await frameScores(a, b, sensitivity), a.count, b.count, shortest);
+    return (await compare(a, b, sensitivity, shortest))[0];
   }
 
   // Scenes of a found in b, then scenes of b found in a
@@ -199,7 +198,21 @@
     const scores = await frameScores(a, b, sensitivity);
     const turned = new Float32Array(scores.length);
     for (let i = 0; i < a.count; i++) for (let j = 0; j < b.count; j++) turned[j * a.count + i] = scores[i * b.count + j];
-    return [follow(scores, a.count, b.count, shortest), follow(turned, b.count, a.count, shortest)];
+    const forward = follow(scores, a.count, b.count, shortest);
+    const back = follow(turned, b.count, a.count, shortest);
+    return [bothSides(forward, back, shortest), bothSides(back, forward, shortest)];
+  }
+
+  // Add the scenes that were only found when looking from the other video
+  function bothSides(scenes, back, shortest) {
+    const out = [...scenes];
+    for (const other of back) {
+      const turned = { newStart: other.oldStart, newEnd: other.oldEnd, oldStart: other.newStart, oldEnd: other.newEnd };
+      const length = turned.newEnd - turned.newStart;
+      const known = out.reduce((sum, s) => sum + Math.max(0, Math.min(s.newEnd, turned.newEnd) - Math.max(s.newStart, turned.newStart)), 0);
+      if (length >= shortest && known < length / 2) out.push(turned);
+    }
+    return out.sort((x, y) => x.newStart - y.newStart);
   }
 
   // Join matching frames that follow each other in both videos into scenes
