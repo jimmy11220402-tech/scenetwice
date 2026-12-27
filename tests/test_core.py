@@ -9,6 +9,8 @@ from scenetwice import core
 
 CASES = json.loads(Path(__file__).with_name("cases.json").read_text(encoding="utf-8"))
 
+CHANNELS = json.loads(Path(__file__).with_name("channel_cases.json").read_text(encoding="utf-8"))
+
 
 def frames(packed):
     if not packed:
@@ -31,3 +33,16 @@ def test_shared_cases(case):
 def test_repeated_seconds_counts_overlap_once():
     scenes = [core.Scene(0, 3, 0, 3), core.Scene(2, 5, 9, 12), core.Scene(8, 9, 0, 1)]
     assert core.repeated_seconds(scenes) == 6
+
+
+@pytest.mark.parametrize("case", CHANNELS["cases"], ids=lambda c: c["name"])
+def test_channel_cases(case):
+    videos = [sum((CHANNELS["shots"][shot] for shot in video), []) for video in case["videos"]]
+    got = core.check_channel([core.fingerprint(frames(v)) for v in videos])
+    assert got.groups == case["groups"]
+    assert np.allclose(got.covered, case["covered"], atol=0.5), got.covered
+    assert [sorted(u.video for u in row) for row in got.reused] == [[v for v, _ in row] for row in case["reused"]]
+    for row, expected in zip(got.reused, case["reused"]):
+        times = [u.time for u in sorted(row, key=lambda u: u.video)]
+        assert np.allclose(times, [t for _, t in expected], atol=0.75), row
+        assert all(u.start <= u.time < u.end for u in row)

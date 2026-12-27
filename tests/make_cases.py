@@ -1,4 +1,4 @@
-"""Writes cases.json: made-up frames plus the scenes a person would expect.
+"""Writes cases.json and channel_cases.json: made-up frames plus the scenes a person would expect.
 
 The expected times are written by hand below, not taken from the code.
 Run: python tests/make_cases.py
@@ -84,3 +84,27 @@ CASES = [
 data = [{"name": n, "new": pack(a), "old": pack(b), "expected": e} for n, a, b, e in CASES]
 Path(__file__).with_name("cases.json").write_text(json.dumps(data), encoding="utf-8")
 print(len(data), "cases written")
+
+# Whole channels. Shots are named, so each is stored once.
+SHOTS = {name: scene(20 + n, 3) for n, name in enumerate("ABCDEFGH")}
+SHOTS["a"] = noisy(SHOTS["A"], 30)  # the same shots, in worse quality
+SHOTS["b"] = noisy(SHOTS["B"], 31)
+SHOTS["-"] = SHOTS["A"][:4]  # one second of A
+
+# name, videos, groups, reused [[video, a moment in it], ...], covered seconds
+CHANNELS = [
+    ("one shot in three of four videos", ["AB", "CA", "DaE", "F"], [], [[[0, 1.5], [1, 4.5], [2, 4.5]]], [3, 3, 3, 0]),
+    ("a saved copy counts once", ["AB", "ab", "CA"], [[0, 1]], [[[0, 1.5], [2, 4.5]]], [3, 3, 3]),
+    ("only copies of one video", ["AB", "ab"], [[0, 1]], [], [0, 0]),
+    ("one shot twice in the same video", ["ACA", "DA", "EA"], [], [[[0, 1.5], [1, 4.5], [2, 4.5]]], [6, 3, 3]),
+    ("two shots, most used first", ["BA", "CA", "AD", "EB"], [], [[[0, 4.5], [1, 4.5], [2, 1.5]], [[0, 1.5], [3, 4.5]]], [6, 3, 3, 3]),
+    ("nothing repeated", ["AB", "CD", "EF"], [], [], [0, 0, 0]),
+    ("one second is too short", ["B-C", "D-E"], [], [], [0, 0]),
+    ("one video", ["AB"], [], [], [0]),
+]
+channels = {
+    "shots": {name: pack(frames) for name, frames in SHOTS.items()},
+    "cases": [{"name": n, "videos": v, "groups": g, "reused": r, "covered": c} for n, v, g, r, c in CHANNELS],
+}
+Path(__file__).with_name("channel_cases.json").write_text(json.dumps(channels), encoding="utf-8")
+print(len(CHANNELS), "channel cases written")

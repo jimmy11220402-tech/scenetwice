@@ -8,7 +8,7 @@
 <script>
   // Start a server in the project folder (python -m http.server), then open /tests/
   (async () => {
-    const { fingerprint, findScenes, repeatedSeconds } = SceneTwice;
+    const { fingerprint, findScenes, compare, rank, repeatedSeconds } = SceneTwice;
     const unpack = (list) => list.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
     let failed = 0;
     const report = (name, ok, got) => {
@@ -23,9 +23,22 @@
         .map((s) => [s.newStart, s.newEnd, s.oldStart, s.oldEnd]);
       report(c.name, got.length === c.expected.length && got.every((g, i) => g.every((v, k) => Math.abs(v - c.expected[i][k]) <= 0.5)), got);
     }
+    const near = (x, y, limit) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) <= limit);
+    const channels = await (await fetch("channel_cases.json")).json();
+    for (const c of channels.cases) {
+      const prints = c.videos.map((video) => fingerprint([...video].flatMap((shot) => unpack(channels.shots[shot]))));
+      const found = new Map();
+      for (let a = 0; a < prints.length; a++) for (let b = a + 1; b < prints.length; b++) found.set(`${a},${b}`, await compare(prints[a], prints[b]));
+      const got = await rank(prints, found);
+      const rows = got.reused.map((row) => [...row].sort((x, y) => x.video - y.video));
+      report(`channel: ${c.name}`,
+        JSON.stringify(got.groups) === JSON.stringify(c.groups) && near(got.covered, c.covered, 0.5) && rows.length === c.reused.length
+          && rows.every((row, r) => near(row.map((u) => u.video), c.reused[r].map((u) => u[0]), 0) && near(row.map((u) => u.time), c.reused[r].map((u) => u[1]), 0.75)
+            && row.every((u) => u.start <= u.time && u.time < u.end)), got);
+    }
     const total = repeatedSeconds([{ newStart: 0, newEnd: 3 }, { newStart: 2, newEnd: 5 }, { newStart: 8, newEnd: 9 }]);
     report("overlaps count once", total === 6, total);
-    document.getElementById("result").textContent = failed ? `${failed} failed` : `All ${cases.length + 1} passed`;
+    document.getElementById("result").textContent = failed ? `${failed} failed` : `All ${cases.length + channels.cases.length + 1} passed`;
   })();
 </script>
 </html>

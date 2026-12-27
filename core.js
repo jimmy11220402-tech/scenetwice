@@ -1,6 +1,6 @@
 // Scene matching for the page. scenetwice/core.py holds the same steps.
 // If you change a number or a rule here, change it there too.
-// The tests run both against tests/cases.json.
+// The tests run both against tests/cases.json and tests/channel_cases.json.
 (function (root) {
   "use strict";
 
@@ -16,6 +16,7 @@
   const MAX_PACE = 2; // the old scene may last at most this many times longer or shorter
   const MAX_GAP = 2; // samples that may fail to match inside one scene
   const MAX_DRIFT = 6; // samples the old video may run ahead or behind
+  const SAME_VIDEO = 0.95; // two videos that share this much, both ways, count as one
 
   // tile: how alike two tiles must be. share: how many tiles must be alike.
   const SENSITIVITY = {
@@ -189,7 +190,20 @@
   // Scenes of the new video that also appear in the old one. Times in seconds.
   async function findScenes(a, b, sensitivity = "normal", shortest = SHORTEST) {
     if (!a.count || !b.count) return [];
+    return follow(await frameScores(a, b, sensitivity), a.count, b.count, shortest);
+  }
+
+  // Scenes of a found in b, then scenes of b found in a
+  async function compare(a, b, sensitivity = "normal", shortest = SHORTEST) {
+    if (!a.count || !b.count) return [[], []];
     const scores = await frameScores(a, b, sensitivity);
+    const turned = new Float32Array(scores.length);
+    for (let i = 0; i < a.count; i++) for (let j = 0; j < b.count; j++) turned[j * a.count + i] = scores[i * b.count + j];
+    return [follow(scores, a.count, b.count, shortest), follow(turned, b.count, a.count, shortest)];
+  }
+
+  // Join matching frames that follow each other in both videos into scenes
+  function follow(scores, rows, cols, shortest) {
     const scenes = [];
     let run = null;
 
@@ -210,15 +224,15 @@
       }
     };
 
-    for (let i = 0; i < a.count; i++) {
+    for (let i = 0; i < rows; i++) {
       if (run && i - run.newLast > MAX_GAP + 1) {
         close();
         run = null;
       }
       const expected = run ? run.oldLast + i - run.newLast : 0;
       let nearest = -1;
-      for (let j = 0; j < b.count; j++) {
-        if (!scores[i * b.count + j]) continue;
+      for (let j = 0; j < cols; j++) {
+        if (!scores[i * cols + j]) continue;
         if (nearest < 0 || Math.abs(j - expected) < Math.abs(nearest - expected)) nearest = j;
       }
       if (nearest < 0) continue;
@@ -230,7 +244,7 @@
         }
         close();
       }
-      const j = bestStart(scores, a.count, b.count, i);
+      const j = bestStart(scores, rows, cols, i);
       run = { newFirst: i, newLast: i, oldFirst: j, oldLast: j };
     }
     close();
@@ -248,5 +262,157 @@
     return total;
   }
 
-  root.SceneTwice = { FPS, SAMPLE, fingerprint, findScenes, repeatedSeconds };
+  // ---- A whole channel ----
+
+  // found: Map from "a,b" (a < b) to what compare() gave for those two videos.
+  // groups: videos that are almost the same, the first stands for the rest.
+  // reused: one list of uses for each reused scene, most used first. Times in seconds.
+  // covered: seconds of each video that appear in others.
+  async function rank(prints, found, sensitivity = "normal", shortest = SHORTEST) {
+    const count = prints.length;
+    const all = prints.map((_, i) => i);
+    const links = all.map(() => []); // links[i][j]: scenes of video i that are in video j, in samples
+    const shared = all.map(() => []); // the same as one yes or no for each sample of i
+    for (const [key, both] of found) {
+      const [a, b] = key.split(",").map(Number);
+      for (const [i, j, scenes] of [[a, b, both[0]], [b, a, both[1]]]) {
+        links[i][j] = scenes.map((s) => [s.newStart, s.newEnd, s.oldStart, s.oldEnd].map((t) => Math.round(t * FPS)));
+        shared[i][j] = new Uint8Array(prints[i].count);
+        for (const [start, end] of links[i][j]) shared[i][j].fill(1, start, end);
+      }
+    }
+    const sum = (list) => list.reduce((x, y) => x + y, 0);
+    const part = (i, j) => sum(shared[i][j]) / prints[i].count;
+
+    const head = [...all];
+    for (let a = 0; a < count; a++) {
+      for (let b = a + 1; b < count; b++) {
+        if (head[a] !== a || head[b] !== b || !prints[a].count || !prints[b].count) continue;
+        if (Math.min(part(a, b), part(b, a)) >= SAME_VIDEO) head[b] = a;
+      }
+    }
+    const keep = all.filter((i) => head[i] === i);
+    const groups = keep.map((a) => all.filter((i) => head[i] === a)).filter((group) => group.length > 1);
+    const covered = all.map((i) => {
+      const seen = new Uint8Array(prints[i].count);
+      for (const j of all) if (head[j] !== head[i]) shared[i][j].forEach((yes, n) => { if (yes) seen[n] = 1; });
+      return sum(seen) / FPS;
+    });
+
+    const need = Math.max(1, Math.ceil(shortest * FPS));
+    const uses = [];
+    const best = [];
+    for (const i of keep) {
+      uses[i] = new Uint16Array(prints[i].count);
+      for (const j of keep) if (j !== i) shared[i][j].forEach((yes, n) => { uses[i][n] += yes; });
+      best[i] = longest(uses[i], need);
+    }
+    const rows = [];
+    for (;;) {
+      // Most videos first, then the longest, then the first video
+      let i = -1;
+      for (const k of keep) {
+        if (!best[k]) continue;
+        const ahead = i < 0 || best[k].level > best[i].level
+          || (best[k].level === best[i].level && best[k].end - best[k].start > best[i].end - best[i].start);
+        if (ahead) i = k;
+      }
+      if (i < 0) break;
+      const { start, end } = best[i];
+      const middle = Math.floor((start + end) / 2);
+      const row = [{ video: i, time: middle / FPS, start: start / FPS, end: end / FPS }];
+      uses[i].fill(0, start, end);
+      for (const j of keep) {
+        const use = j !== i && await place(prints, links, i, j, start, end, middle, sensitivity);
+        if (!use) continue;
+        row.push(use);
+        uses[j].fill(0, use.start * FPS, use.end * FPS);
+      }
+      for (const use of row) best[use.video] = longest(uses[use.video], need);
+      if (row.length > 1) rows.push(row);
+    }
+    return { groups, reused: await join(prints, rows, sensitivity), covered };
+  }
+
+  // The longest stretch that is in the most videos
+  function longest(uses, need) {
+    for (let level = uses.reduce((x, y) => Math.max(x, y), 0); level > 0; level--) {
+      let best = null;
+      let start = -1;
+      for (let n = 0; n <= uses.length; n++) {
+        if (n < uses.length && uses[n] >= level) {
+          if (start < 0) start = n;
+        } else if (start >= 0) {
+          if (n - start >= need && (!best || n - start > best.end - best.start)) best = { level, start, end: n };
+          start = -1;
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  // Some samples of one video, as prints of their own
+  const cut = (print, from, to) => ({ count: to - from, small: print.small.subarray(from * SIZE * SIZE, to * SIZE * SIZE) });
+
+  // How many tiles of a single frame have detail
+  const busy = (print) => tilesOf(print, 0, 0).detailed.reduce((x, y) => x + y, 0);
+
+  // The moment of video j that looks most like the picture at `middle` of video i
+  async function place(prints, links, i, j, start, end, middle, sensitivity) {
+    const picture = cut(prints[i], middle, middle + 1);
+    for (const [a, b, c, d] of links[i][j]) {
+      if (middle < a || middle >= b) continue;
+      const toOld = (n) => c + (Math.min(Math.max(n, a), b) - a) * ((d - c) / (b - a));
+      let at = -1;
+      let best = -Infinity;
+      (await frameScores(picture, cut(prints[j], c, d), sensitivity)).forEach((score, n) => {
+        if (!score) return;
+        const value = score - 0.001 * Math.abs(c + n - toOld(middle));
+        if (value > best) { best = value; at = c + n; }
+      });
+      if (at < 0) continue;
+      // A half empty picture can match on a few corners, so leave it out
+      const [mine, theirs] = [busy(picture), busy(cut(prints[j], at, at + 1))];
+      if (Math.min(mine, theirs) * 2 <= Math.max(mine, theirs)) continue;
+      const first = Math.min(Math.floor(toOld(start) + 0.5), at);
+      const last = Math.max(Math.floor(toOld(end) + 0.5), at + 1);
+      return { video: j, time: at / FPS, start: first / FPS, end: last / FPS };
+    }
+    return null;
+  }
+
+  // Rows that show the same shot become one, with each video in it once
+  async function join(prints, rows, sensitivity) {
+    // The edges of a scene can hold frames of its neighbour, so leave them out
+    const coreOf = (use) => {
+      const [first, last] = [Math.round(use.start * FPS), Math.round(use.end * FPS)];
+      const edge = Math.floor((last - first) / 4);
+      return cut(prints[use.video], first + edge, last - edge);
+    };
+    const kept = [];
+    for (const row of rows) {
+      const mine = coreOf(row[0]);
+      let home = null;
+      for (const other of kept) {
+        const scores = await frameScores(mine, other.frames, sensitivity);
+        let alike = 0;
+        for (let f = 0; f < mine.count; f++) if (scores.subarray(f * other.frames.count, (f + 1) * other.frames.count).some((s) => s > 0)) alike++;
+        if (alike / mine.count >= 0.5) { home = other; break; }
+      }
+      if (home) {
+        const there = new Set(home.row.map((use) => use.video));
+        home.row.push(...row.filter((use) => !there.has(use.video)));
+        continue;
+      }
+      const parts = row.map(coreOf);
+      const frames = { count: parts.reduce((n, p) => n + p.count, 0), small: new Float32Array(parts.reduce((n, p) => n + p.small.length, 0)) };
+      let filled = 0;
+      for (const part of parts) { frames.small.set(part.small, filled); filled += part.small.length; }
+      kept.push({ frames, row: [...row] });
+    }
+    return kept.map((k) => k.row).sort((x, y) => y.length - x.length);
+  }
+
+  root.SceneTwice = { FPS, SAMPLE, fingerprint, findScenes, compare, rank, repeatedSeconds };
 })(globalThis);

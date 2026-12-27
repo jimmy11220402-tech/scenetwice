@@ -1,7 +1,7 @@
 """Scene matching. core.js holds the same steps for the web page.
 
 If you change a number or a rule here, change it there too. The tests run both
-against tests/cases.json.
+against tests/cases.json and tests/channel_cases.json.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ SHORTEST = 1.5  # seconds a scene must last to be reported
 MAX_PACE = 2  # the old scene may last at most this many times longer or shorter
 MAX_GAP = 2  # samples that may fail to match inside one scene
 MAX_DRIFT = 6  # samples the old video may run ahead or behind
+SAME_VIDEO = 0.95  # two videos that share this much, both ways, count as one
 
 # (how alike two tiles must be, share of tiles that must be alike)
 SENSITIVITY = {
@@ -143,7 +144,21 @@ def find_scenes(
     """Scenes of the new video that also appear in the old one."""
     if not len(new) or not len(old):
         return []
-    scores = frame_scores(new, old, sensitivity)
+    return _follow(frame_scores(new, old, sensitivity), shortest)
+
+
+def compare(
+    a: np.ndarray, b: np.ndarray, sensitivity: str = "normal", shortest: float = SHORTEST
+) -> tuple[list[Scene], list[Scene]]:
+    """Scenes of a found in b, then scenes of b found in a."""
+    if not len(a) or not len(b):
+        return [], []
+    scores = frame_scores(a, b, sensitivity)
+    return _follow(scores, shortest), _follow(scores.T, shortest)
+
+
+def _follow(scores: np.ndarray, shortest: float) -> list[Scene]:
+    """Join matching frames that follow each other in both videos into scenes."""
     scenes: list[Scene] = []
     run: list[int] | None = None  # new first, new last, old first, old last
 
@@ -188,3 +203,156 @@ def repeated_seconds(scenes: list[Scene]) -> float:
         total += max(0.0, scene.new_end - max(scene.new_start, reached))
         reached = max(reached, scene.new_end)
     return total
+
+
+@dataclass(frozen=True)
+class Use:
+    """One place where a reused scene appears. Times are in seconds."""
+
+    video: int
+    time: float  # a moment that shows the scene
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class Channel:
+    groups: list[list[int]]  # videos that are almost the same, first one stands for the rest
+    reused: list[list[Use]]  # one list for each reused scene, most used first
+    covered: list[float]  # seconds of each video that appear in others
+
+
+def check_channel(
+    prints: list[np.ndarray], sensitivity: str = "normal", shortest: float = SHORTEST
+) -> Channel:
+    """Compare every video with every other one."""
+    count = len(prints)
+    found = {
+        (a, b): compare(prints[a], prints[b], sensitivity, shortest)
+        for a in range(count)
+        for b in range(a + 1, count)
+    }
+    return rank(prints, found, sensitivity, shortest)
+
+
+def rank(
+    prints: list[np.ndarray],
+    found: dict[tuple[int, int], tuple[list[Scene], list[Scene]]],
+    sensitivity: str = "normal",
+    shortest: float = SHORTEST,
+) -> Channel:
+    """Sum up what compare() found for every pair (a, b) with a < b."""
+    count = len(prints)
+    links = {}  # links[i, j]: scenes of video i that are in video j, in samples
+    shared = {}  # the same as one yes or no for each sample of i
+    for (a, b), both in found.items():
+        for i, j, scenes in ((a, b, both[0]), (b, a, both[1])):
+            links[i, j] = [
+                [round(t * FPS) for t in (s.new_start, s.new_end, s.old_start, s.old_end)]
+                for s in scenes
+            ]
+            shared[i, j] = np.zeros(len(prints[i]), bool)
+            for start, end, _, _ in links[i, j]:
+                shared[i, j][start:end] = True
+
+    head = list(range(count))
+    for a in range(count):
+        for b in range(a + 1, count):
+            if head[a] == a and head[b] == b and len(prints[a]) and len(prints[b]):
+                if min(shared[a, b].mean(), shared[b, a].mean()) >= SAME_VIDEO:
+                    head[b] = a
+    groups = [[i for i in range(count) if head[i] == a] for a in range(count) if head[a] == a]
+    covered = []
+    for i in range(count):
+        seen = np.zeros(len(prints[i]), bool)
+        for j in range(count):
+            if head[j] != head[i]:
+                seen |= shared[i, j]
+        covered.append(int(seen.sum()) / FPS)
+
+    keep = [i for i in range(count) if head[i] == i]
+    need = max(1, int(np.ceil(shortest * FPS)))
+    uses = {i: sum((shared[i, j].astype(int) for j in keep if j != i), np.zeros(len(prints[i]), int)) for i in keep}
+    best = {i: _longest(uses[i], need) for i in keep}
+    rows: list[list[Use]] = []
+    while any(best.values()):
+        # Most videos first, then the longest, then the first video
+        i = max((i for i in keep if best[i]), key=lambda i: (best[i][0], best[i][2] - best[i][1], -i))
+        _, start, end = best[i]
+        middle = (start + end) // 2
+        row = [Use(i, middle / FPS, start / FPS, end / FPS)]
+        uses[i][start:end] = 0
+        dirty = {i}
+        for j in keep:
+            use = _place(prints, links, i, j, start, end, middle, sensitivity) if j != i else None
+            if use:
+                row.append(use)
+                uses[j][round(use.start * FPS) : round(use.end * FPS)] = 0
+                dirty.add(j)
+        for j in dirty:
+            best[j] = _longest(uses[j], need)
+        if len(row) > 1:
+            rows.append(row)
+    return Channel([g for g in groups if len(g) > 1], _join(prints, rows, sensitivity), covered)
+
+
+def _longest(uses: np.ndarray, need: int) -> tuple[int, int, int] | None:
+    """(videos, start, end) of the longest stretch that is in the most videos."""
+    for level in range(int(uses.max(initial=0)), 0, -1):
+        best = None
+        start = None
+        for n in range(len(uses) + 1):
+            if n < len(uses) and uses[n] >= level:
+                start = n if start is None else start
+            elif start is not None:
+                if n - start >= need and (not best or n - start > best[2] - best[1]):
+                    best = (level, start, n)
+                start = None
+        if best:
+            return best
+    return None
+
+
+def _place(prints, links, i, j, start, end, middle, sensitivity) -> Use | None:
+    """The moment of video j that looks most like the picture at `middle` of video i."""
+    picture = prints[i][middle : middle + 1]
+    for a, b, c, d in links[i, j]:
+        if not a <= middle < b:
+            continue
+        pace = (d - c) / (b - a)
+        to_old = lambda n: c + (min(max(n, a), b) - a) * pace
+        scores = frame_scores(picture, prints[j][c:d], sensitivity)[0]
+        if not scores.any():
+            continue
+        distance = np.abs(c + np.arange(d - c) - to_old(middle))
+        at = c + int(np.argmax(np.where(scores > 0, scores - 0.001 * distance, -np.inf)))
+        # A half empty picture can match on a few corners, so leave it out
+        busy = [int(_tiles(p)[1].sum()) for p in (picture, prints[j][at : at + 1])]
+        if min(busy) * 2 <= max(busy):
+            continue
+        first = min(int(to_old(start) + 0.5), at)
+        last = max(int(to_old(end) + 0.5), at + 1)
+        return Use(j, at / FPS, first / FPS, last / FPS)
+    return None
+
+
+def _join(prints, rows: list[list[Use]], sensitivity: str) -> list[list[Use]]:
+    """Rows that show the same shot become one, with each video in it once."""
+
+    def core_of(use: Use) -> np.ndarray:
+        # The edges of a scene can hold frames of its neighbour, so leave them out
+        first, last = round(use.start * FPS), round(use.end * FPS)
+        edge = (last - first) // 4
+        return prints[use.video][first + edge : last - edge]
+
+    kept: list[tuple[np.ndarray, list[Use]]] = []
+    for row in rows:
+        mine = core_of(row[0])
+        for theirs, other in kept:
+            if (frame_scores(mine, theirs, sensitivity) > 0).any(axis=1).mean() >= 0.5:
+                there = {u.video for u in other}
+                other += [u for u in row if u.video not in there]
+                break
+        else:
+            kept.append((np.concatenate([core_of(u) for u in row]), list(row)))
+    return sorted((row for _, row in kept), key=len, reverse=True)
